@@ -7,6 +7,8 @@ from typing import Any
 
 import joblib
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
+from matplotlib.patches import Patch
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
@@ -74,6 +76,8 @@ HOURLY_SOLAR_RADIATION_MEDIANS = {
 
 HOURLY_CSV_PATH = OUTPUT_DIR / "hourly_demand_prediction.csv"
 HOURLY_PLOT_PATH = OUTPUT_DIR / "hourly_demand_prediction.png"
+WEATHER_SCENARIO_CSV_PATH = OUTPUT_DIR / "weather_scenario_comparison.csv"
+WEATHER_SCENARIO_PLOT_PATH = OUTPUT_DIR / "weather_scenario_comparison.png"
 
 # 현재 저장된 모델의 학습 데이터 기간입니다. 모델 메타데이터에는 날짜 범위가
 # 없으므로, 학습에 사용된 데이터에서 확인한 기간을 별도로 표시합니다.
@@ -132,6 +136,50 @@ WEATHER_UNITS = {
     "Snowfall (cm)": "cm",
 }
 
+# 1~99 백분위 범위로, 학습 데이터에서 계절별로 매우 이례적인 기상값을 알립니다.
+SEASONAL_WEATHER_RANGES = {
+    "Autumn": {
+        "Temperature(°C)": (-0.4, 27.9),
+        "Humidity(%)": (21.0, 97.0),
+        "Wind speed (m/s)": (0.0, 4.443),
+        "Visibility (10m)": (246.71, 2000.0),
+        "Dew point temperature(°C)": (-14.786, 20.443),
+        "Solar Radiation (MJ/m2)": (0.0, 2.8443),
+        "Rainfall(mm)": (0.0, 4.0),
+        "Snowfall (cm)": (0.0, 3.0),
+    },
+    "Spring": {
+        "Temperature(°C)": (0.1, 26.055),
+        "Humidity(%)": (14.0, 98.0),
+        "Wind speed (m/s)": (0.3, 4.9),
+        "Visibility (10m)": (137.7, 2000.0),
+        "Dew point temperature(°C)": (-13.1, 21.2),
+        "Solar Radiation (MJ/m2)": (0.0, 3.2565),
+        "Rainfall(mm)": (0.0, 3.5),
+        "Snowfall (cm)": (0.0, 0.0),
+    },
+    "Summer": {
+        "Temperature(°C)": (17.904, 37.248),
+        "Humidity(%)": (29.0, 97.0),
+        "Wind speed (m/s)": (0.1, 3.9),
+        "Visibility (10m)": (215.56, 2000.0),
+        "Dew point temperature(°C)": (7.9, 25.3),
+        "Solar Radiation (MJ/m2)": (0.0, 3.2496),
+        "Rainfall(mm)": (0.0, 6.5),
+        "Snowfall (cm)": (0.0, 0.0),
+    },
+    "Winter": {
+        "Temperature(°C)": (-15.7, 7.7),
+        "Humidity(%)": (17.0, 93.86),
+        "Wind speed (m/s)": (0.0, 4.8),
+        "Visibility (10m)": (122.12, 2000.0),
+        "Dew point temperature(°C)": (-28.2, 2.6),
+        "Solar Radiation (MJ/m2)": (0.0, 2.2386),
+        "Rainfall(mm)": (0.0, 0.4),
+        "Snowfall (cm)": (0.0, 3.7),
+    },
+}
+
 
 @dataclass
 class PredictionRequest:
@@ -153,6 +201,15 @@ class DailyPredictionRequest:
     is_operating: bool
     weather: dict[str, float | int] = field(default_factory=dict)
     holiday: str | None = None
+    defaulted_fields: set[str] = field(default_factory=set)
+
+
+@dataclass
+class WeatherScenario:
+    """이름과 기상 입력을 묶어 기상 조건별 비교에 사용합니다."""
+
+    name: str
+    weather: dict[str, float | int]
     defaulted_fields: set[str] = field(default_factory=set)
 
 
@@ -215,8 +272,9 @@ def read_float(
     prompt: str,
     minimum: float | None = None,
     default: float | None = None,
+    maximum: float | None = None,
 ) -> tuple[float, bool]:
-    """실수 입력을 확인합니다. 선택 항목은 빈 입력 시 중앙값을 사용합니다."""
+    """실수 입력을 확인하고, 빈 입력에는 지정된 기본값을 적용합니다."""
     while True:
         value = input(prompt).strip()
         if not value and default is not None:
@@ -233,6 +291,9 @@ def read_float(
             continue
         if minimum is not None and number < minimum:
             print(f"{minimum} 이상의 값을 입력해 주세요.")
+            continue
+        if maximum is not None and number > maximum:
+            print(f"{maximum} 이하의 값을 입력해 주세요.")
             continue
         return number, False
 
@@ -395,12 +456,206 @@ def collect_daily_prediction_request(
     )
 
 
+def read_scenario_name(existing_names: set[str]) -> str:
+    """비교표와 그래프에 표시할 비어 있지 않은 고유 이름을 받습니다."""
+    while True:
+        name = input("시나리오 이름 (예: 기준, 더운 날): ").strip()
+        if not name:
+            print("시나리오 이름을 입력해 주세요.")
+        elif name.casefold() in existing_names:
+            print("이미 사용한 이름입니다. 다른 이름을 입력해 주세요.")
+        else:
+            return name
+
+
+def read_scenario_float(
+    label: str,
+    unit: str,
+    previous_value: float | None,
+    initial_default: float | None = None,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> tuple[float, bool]:
+    """이전 시나리오 값 또는 명시된 학습 중앙값을 기본으로 실수를 받습니다."""
+    if previous_value is not None:
+        default = previous_value
+        suffix = f"Enter=이전 값 {previous_value:g}"
+    elif initial_default is not None:
+        default = initial_default
+        suffix = f"Enter=학습 기본값 {initial_default:g}"
+    else:
+        default = None
+        suffix = "필수 입력"
+
+    prompt = f"{label} ({unit}, {suffix}): "
+    value, used_default = read_float(
+        prompt,
+        minimum=minimum,
+        default=default,
+        maximum=maximum,
+    )
+    return value, previous_value is None and used_default
+
+
+def read_scenario_integer(
+    label: str,
+    unit: str,
+    previous_value: int | None,
+    initial_default: int | None = None,
+    minimum: int | None = None,
+    maximum: int | None = None,
+) -> tuple[int, bool]:
+    """이전 시나리오 값 또는 학습 중앙값을 기본으로 정수를 받습니다."""
+    if previous_value is not None:
+        default = previous_value
+        suffix = f"Enter=이전 값 {previous_value}"
+    elif initial_default is not None:
+        default = initial_default
+        suffix = f"Enter=학습 기본값 {initial_default}"
+    else:
+        default = None
+        suffix = "필수 입력"
+
+    prompt = f"{label} ({unit}, {suffix}): "
+    if default is None:
+        return read_integer(prompt, minimum, maximum), False
+
+    value, used_default = read_integer_or_default(
+        prompt,
+        default=default,
+        minimum=minimum,
+        maximum=maximum,
+    )
+    return value, previous_value is None and used_default
+
+
+def calculate_dew_point(temperature: float, humidity: int) -> float:
+    """기온과 상대습도로 이슬점을 계산해 서로 모순되는 입력을 방지합니다."""
+    if not 1 <= humidity <= 100:
+        raise ValueError("이슬점 계산에는 습도 1~100%가 필요합니다.")
+
+    magnus_a = 17.27
+    magnus_b = 237.7
+    relative_humidity = humidity / 100
+    gamma = (
+        magnus_a * temperature / (magnus_b + temperature)
+        + math.log(relative_humidity)
+    )
+    dew_point = magnus_b * gamma / (magnus_a - gamma)
+    return min(temperature, dew_point)
+
+
+def collect_weather_scenario(
+    name: str,
+    hour: int,
+    previous_weather: dict[str, float | int] | None = None,
+) -> WeatherScenario:
+    """각 시나리오의 기상 조건을 받으며 Enter로 이전 조건을 유지합니다."""
+    previous = previous_weather or {}
+    defaulted_fields: set[str] = set()
+
+    temperature, used_default = read_scenario_float(
+        "기온",
+        "°C",
+        previous.get("Temperature(°C)"),
+        minimum=-100,
+        maximum=60,
+    )
+    if used_default:
+        defaulted_fields.add("Temperature(°C)")
+
+    previous_humidity = previous.get("Humidity(%)")
+    humidity_prompt = (
+        f"습도 (1~100%, Enter=이전 값 {int(previous_humidity)}): "
+        if previous_humidity is not None
+        else "습도 (1~100%, 필수 입력): "
+    )
+    if previous_humidity is None:
+        humidity = read_integer(humidity_prompt, minimum=1, maximum=100)
+    else:
+        humidity, _ = read_integer_or_default(
+            humidity_prompt,
+            default=int(previous_humidity),
+            minimum=1,
+            maximum=100,
+        )
+
+    dew_point = calculate_dew_point(temperature, humidity)
+    print(f"이슬점은 기온·습도로 계산했습니다: {dew_point:.1f}°C")
+
+    rainfall, used_default = read_scenario_float(
+        "강수량",
+        "mm",
+        previous.get("Rainfall(mm)"),
+        minimum=0,
+    )
+    if used_default:
+        defaulted_fields.add("Rainfall(mm)")
+
+    wind_speed, used_default = read_scenario_float(
+        "풍속",
+        "m/s",
+        previous.get("Wind speed (m/s)"),
+        initial_default=OPTIONAL_WEATHER_DEFAULTS["Wind speed (m/s)"],
+        minimum=0,
+    )
+    if used_default:
+        defaulted_fields.add("Wind speed (m/s)")
+
+    visibility, used_default = read_scenario_integer(
+        "가시거리",
+        "10m 단위",
+        (
+            int(previous["Visibility (10m)"])
+            if "Visibility (10m)" in previous
+            else None
+        ),
+        initial_default=int(OPTIONAL_WEATHER_DEFAULTS["Visibility (10m)"]),
+        minimum=0,
+    )
+    if used_default:
+        defaulted_fields.add("Visibility (10m)")
+
+    solar_radiation, used_default = read_scenario_float(
+        "일사량",
+        "MJ/m²",
+        previous.get("Solar Radiation (MJ/m2)"),
+        initial_default=HOURLY_SOLAR_RADIATION_MEDIANS[hour],
+        minimum=0,
+    )
+    if used_default:
+        defaulted_fields.add("Solar Radiation (MJ/m2)")
+
+    snowfall, used_default = read_scenario_float(
+        "적설량",
+        "cm",
+        previous.get("Snowfall (cm)"),
+        initial_default=OPTIONAL_WEATHER_DEFAULTS["Snowfall (cm)"],
+        minimum=0,
+    )
+    if used_default:
+        defaulted_fields.add("Snowfall (cm)")
+
+    weather: dict[str, float | int] = {
+        "Temperature(°C)": temperature,
+        "Humidity(%)": humidity,
+        "Wind speed (m/s)": wind_speed,
+        "Visibility (10m)": visibility,
+        "Dew point temperature(°C)": dew_point,
+        "Solar Radiation (MJ/m2)": solar_radiation,
+        "Rainfall(mm)": rainfall,
+        "Snowfall (cm)": snowfall,
+    }
+    return WeatherScenario(name, weather, defaulted_fields)
+
+
 def read_integer_or_default(
     prompt: str,
     default: int,
     minimum: int | None = None,
+    maximum: int | None = None,
 ) -> tuple[int, bool]:
-    """정수 선택 입력을 확인하며, 빈 입력에는 학습 중앙값을 적용합니다."""
+    """정수 입력을 확인하고, 빈 입력에는 지정된 기본값을 적용합니다."""
     while True:
         value = input(prompt).strip()
         if not value:
@@ -412,6 +667,9 @@ def read_integer_or_default(
             continue
         if minimum is not None and number < minimum:
             print(f"{minimum} 이상의 값을 입력해 주세요.")
+            continue
+        if maximum is not None and number > maximum:
+            print(f"{maximum} 이하의 값을 입력해 주세요.")
             continue
         return number, False
 
@@ -646,6 +904,194 @@ def save_hourly_results(hourly_results: pd.DataFrame) -> None:
     plt.close(figure)
 
 
+def warn_seasonal_weather_ranges(
+    model_input: pd.DataFrame,
+    event_date: date,
+    scenario_name: str,
+) -> None:
+    """계절별 학습 분포의 1~99백분위를 벗어난 기상값을 알립니다."""
+    season = SEASON_BY_MONTH[event_date.month]
+    seasonal_ranges = SEASONAL_WEATHER_RANGES[season]
+    for column, (lower, upper) in seasonal_ranges.items():
+        value = float(model_input.iloc[0][column])
+        if value < lower or value > upper:
+            label = FEATURE_LABELS[column]
+            print(
+                f"경고 [{scenario_name}]: {season} 계절의 {label} {value:g}은 "
+                f"학습 데이터 1~99백분위 범위 {lower:g}~{upper:g} 밖입니다."
+            )
+
+
+def create_weather_scenario_results(
+    scenarios: list[WeatherScenario],
+    predictions: list[int],
+    event_date: date,
+    hour: int,
+    holiday: str,
+) -> pd.DataFrame:
+    """공통 날짜·시간 조건과 기준 시나리오 대비 차이를 결과 표로 만듭니다."""
+    if not 2 <= len(scenarios) <= 5 or len(scenarios) != len(predictions):
+        raise ValueError("2~5개 시나리오와 각 시나리오의 예측값이 필요합니다.")
+
+    baseline_prediction = predictions[0]
+    season = SEASON_BY_MONTH[event_date.month]
+    records: list[dict[str, Any]] = []
+    for index, (scenario, prediction) in enumerate(zip(scenarios, predictions)):
+        difference = prediction - baseline_prediction
+        percentage = (
+            None
+            if baseline_prediction == 0
+            else difference / baseline_prediction * 100
+        )
+        records.append(
+            {
+                "Scenario": scenario.name,
+                "Is baseline": index == 0,
+                "Date": event_date.isoformat(),
+                "Hour": hour,
+                "Seasons": season,
+                "Holiday": holiday,
+                **scenario.weather,
+                "Predicted Rented Bike Count": prediction,
+                "Difference vs Baseline": difference,
+                "Change vs Baseline (%)": percentage,
+            }
+        )
+    return pd.DataFrame(records)
+
+
+def display_weather_scenario_results(
+    results: pd.DataFrame,
+    scenarios: list[WeatherScenario],
+    event_date: date,
+    hour: int,
+    holiday: str,
+) -> None:
+    """시나리오별 입력 기상 조건과 기준 대비 예측 차이를 출력합니다."""
+    demand_column = "Predicted Rented Bike Count"
+    maximum_index = int(results[demand_column].idxmax())
+    minimum_index = int(results[demand_column].idxmin())
+    maximum = results.loc[maximum_index]
+    minimum = results.loc[minimum_index]
+
+    print("\n--- 모든 시나리오에 공통인 조건 ---")
+    print(
+        f"날짜: {event_date:%Y-%m-%d} "
+        f"({WEEKDAY_LABELS_KO[event_date.weekday()]})"
+    )
+    print(f"시간: {hour:02d}:00")
+    print(f"계절: {SEASON_LABELS_KO[SEASON_BY_MONTH[event_date.month]]}")
+    print(f"공휴일 여부: {'공휴일' if holiday == 'Holiday' else '공휴일 아님'}")
+
+    print("\n--- 기상 시나리오별 결과 ---")
+    for index, (scenario, row) in enumerate(zip(scenarios, results.to_dict("records"))):
+        baseline_label = " (기준)" if index == 0 else ""
+        print(f"\n[{scenario.name}]{baseline_label}")
+        for column in WEATHER_FEATURES:
+            value = scenario.weather[column]
+            suffix = (
+                " (학습 중앙값 기본값)"
+                if column in scenario.defaulted_fields
+                else ""
+            )
+            print(
+                f"  {FEATURE_LABELS[column]}: "
+                f"{value:g} {WEATHER_UNITS[column]}{suffix}"
+            )
+        print(f"  예상 시간당 대여량: {int(row[demand_column]):,}건")
+        print(f"  기준 대비 차이: {int(row['Difference vs Baseline']):+,}건")
+        percentage = row["Change vs Baseline (%)"]
+        if percentage is None or pd.isna(percentage):
+            print("  기준 대비 변화율: 계산 불가 (기준 예측값이 0건)")
+        else:
+            print(f"  기준 대비 변화율: {float(percentage):+.1f}%")
+
+    print("\n--- 비교 요약 ---")
+    print(
+        f"예상 대여량이 가장 높은 조건: {maximum['Scenario']} "
+        f"({int(maximum[demand_column]):,}건)"
+    )
+    print(
+        f"예상 대여량이 가장 낮은 조건: {minimum['Scenario']} "
+        f"({int(minimum[demand_column]):,}건)"
+    )
+    print(
+        f"최대·최소 예상 대여량 차이: "
+        f"{int(maximum[demand_column]) - int(minimum[demand_column]):,}건"
+    )
+    print(
+        "이 결과는 학습된 모델의 조건부 예측 비교이며, "
+        "기상 조건과 대여량 사이의 인과관계를 증명하지 않습니다."
+    )
+
+
+def find_korean_font() -> str | None:
+    """그래프에서 사용할 수 있는 설치된 한글 글꼴을 찾습니다."""
+    available_fonts = {font.name for font in font_manager.fontManager.ttflist}
+    for font_name in ("Malgun Gothic", "NanumGothic", "Noto Sans CJK KR"):
+        if font_name in available_fonts:
+            return font_name
+    return None
+
+
+def save_weather_scenario_results(results: pd.DataFrame) -> bool:
+    """비교 CSV와 최고·최저 막대를 구분한 그래프를 저장합니다."""
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    results.to_csv(
+        WEATHER_SCENARIO_CSV_PATH,
+        index=False,
+        encoding="utf-8-sig",
+    )
+
+    demand_column = "Predicted Rented Bike Count"
+    values = results[demand_column].astype(int).tolist()
+    maximum_index = int(results[demand_column].idxmax())
+    minimum_index = int(results[demand_column].idxmin())
+    if len(set(values)) == 1:
+        colors = ["darkorange"] * len(results)
+        legend_handles = [
+            Patch(color="darkorange", label="Highest and Lowest Demand (Tie)")
+        ]
+    else:
+        colors = ["steelblue"] * len(results)
+        colors[maximum_index] = "forestgreen"
+        colors[minimum_index] = "crimson"
+        legend_handles = [
+            Patch(color="forestgreen", label="Highest Demand"),
+            Patch(color="crimson", label="Lowest Demand"),
+        ]
+
+    korean_font = find_korean_font()
+    labels = (
+        results["Scenario"].astype(str).tolist()
+        if korean_font
+        else [f"Scenario {index + 1}" for index in range(len(results))]
+    )
+    with plt.rc_context(
+        {
+            "font.family": korean_font or "DejaVu Sans",
+            "axes.unicode_minus": False,
+        }
+    ):
+        figure, axis = plt.subplots(figsize=(10, 6))
+        bars = axis.bar(labels, values, color=colors)
+        axis.bar_label(
+            bars,
+            labels=[f"{value:,}" for value in values],
+            padding=4,
+        )
+        axis.set_title("Weather Scenario Demand Comparison")
+        axis.set_xlabel("Weather Scenario")
+        axis.set_ylabel("Predicted Rented Bike Count")
+        axis.grid(axis="y", alpha=0.25)
+        axis.set_axisbelow(True)
+        axis.legend(handles=legend_handles)
+        figure.tight_layout()
+        figure.savefig(WEATHER_SCENARIO_PLOT_PATH, dpi=150)
+        plt.close(figure)
+    return korean_font is not None
+
+
 def display_prediction(
     request: PredictionRequest,
     model_input: pd.DataFrame | None,
@@ -779,6 +1225,82 @@ def run_hourly_analysis_feature(
     print(f"시간대별 그래프 저장: {HOURLY_PLOT_PATH}")
 
 
+def run_weather_scenario_feature(
+    model: Pipeline,
+    metadata: dict[str, Any],
+) -> None:
+    """공통 날짜·시간 조건에서 기상 시나리오를 비교합니다."""
+    event_date = read_training_date()
+    hour = read_integer("시간 (0~23시, 예: 8): ", minimum=0, maximum=23)
+    is_operating = read_operating_status()
+    if not is_operating:
+        print(
+            "비운영일은 학습에서 제외됐고 관측 대여량이 모두 0이므로 "
+            "기상 시나리오 모델 비교를 수행하지 않습니다."
+        )
+        return
+
+    holiday = read_holiday(metadata)
+    scenario_count = read_integer(
+        "비교할 기상 시나리오 수 (2~5개): ",
+        minimum=2,
+        maximum=5,
+    )
+    scenarios: list[WeatherScenario] = []
+    normalized_names: set[str] = set()
+    previous_weather: dict[str, float | int] | None = None
+
+    for index in range(scenario_count):
+        print(f"\n--- 시나리오 {index + 1}/{scenario_count} ---")
+        name = read_scenario_name(normalized_names)
+        normalized_names.add(name.casefold())
+        scenario = collect_weather_scenario(
+            name=name,
+            hour=hour,
+            previous_weather=previous_weather,
+        )
+        scenarios.append(scenario)
+        previous_weather = scenario.weather
+
+    scenario_inputs: list[pd.DataFrame] = []
+    for scenario in scenarios:
+        model_input = build_model_input(
+            event_date=event_date,
+            hour=hour,
+            weather=scenario.weather,
+            holiday=holiday,
+            metadata=metadata,
+        )
+        warn_out_of_training_range(model_input, metadata)
+        warn_seasonal_weather_ranges(model_input, event_date, scenario.name)
+        scenario_inputs.append(model_input)
+
+    combined_inputs = pd.concat(scenario_inputs, ignore_index=True)
+    predictions = predict_rental_counts(model, combined_inputs)
+    results = create_weather_scenario_results(
+        scenarios=scenarios,
+        predictions=predictions,
+        event_date=event_date,
+        hour=hour,
+        holiday=holiday,
+    )
+    display_weather_scenario_results(
+        results=results,
+        scenarios=scenarios,
+        event_date=event_date,
+        hour=hour,
+        holiday=holiday,
+    )
+    has_korean_font = save_weather_scenario_results(results)
+    print(f"\n기상 시나리오 비교 CSV 저장: {WEATHER_SCENARIO_CSV_PATH}")
+    print(f"기상 시나리오 비교 그래프 저장: {WEATHER_SCENARIO_PLOT_PATH}")
+    if not has_korean_font:
+        print(
+            "경고: 사용할 한글 글꼴이 없어 그래프에는 시나리오 이름 대신 "
+            "Scenario 1, Scenario 2 등의 번호를 표시했습니다. CSV에는 원래 이름이 저장됐습니다."
+        )
+
+
 def main() -> None:
     """모델을 한 번 불러오고, 사용자가 종료할 때까지 메뉴를 반복합니다."""
     model, metadata = load_model_and_metadata()
@@ -789,6 +1311,7 @@ def main() -> None:
         print("\n메뉴")
         print("1. 특정 조건의 대여량 예측")
         print("2. 시간대별 대여 수요 분석")
+        print("3. 기상 조건별 대여 수요 비교")
         print("0. 프로그램 종료")
         choice = input("메뉴 번호를 입력하세요: ").strip()
 
@@ -796,11 +1319,13 @@ def main() -> None:
             run_prediction_feature(model, metadata)
         elif choice == "2":
             run_hourly_analysis_feature(model, metadata)
+        elif choice == "3":
+            run_weather_scenario_feature(model, metadata)
         elif choice == "0":
             print("프로그램을 종료합니다.")
             break
         else:
-            print("메뉴에서 1 또는 0을 선택해 주세요.")
+            print("메뉴에서 1, 2, 3 또는 0을 선택해 주세요.")
 
 
 if __name__ == "__main__":
