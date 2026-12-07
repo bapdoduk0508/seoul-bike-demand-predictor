@@ -35,12 +35,21 @@ FEATURE_LABELS = {
     "day_of_week": "요일",
 }
 
+ENGLISH_WEEKDAY_NAMES = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+
 # 이 값은 random_state=42로 나눈 학습 데이터의 실제 중앙값입니다.
 # 사용자가 쉽게 알기 어려운 기상 항목에서 Enter를 누르면 이 값을 사용합니다.
 OPTIONAL_WEATHER_DEFAULTS = {
     "Wind speed (m/s)": 1.5,
     "Visibility (10m)": 1683,
-    "Dew point temperature(°C)": 4.9,
     "Solar Radiation (MJ/m2)": 0.01,
     "Snowfall (cm)": 0.0,
 }
@@ -343,13 +352,24 @@ def collect_weather_conditions(
     include_solar_radiation: bool = True,
 ) -> tuple[dict[str, float | int], str, set[str]]:
     """기능 1과 2에서 공통으로 쓰는 기상 조건과 공휴일 정보를 입력받습니다."""
-    temperature, _ = read_float("기온 (°C, 예: 18.5): ")
-    humidity = read_integer("습도 (0~100%, 예: 55): ", minimum=0, maximum=100)
+    temperature, _ = read_float(
+        "기온 (-100~60°C, 예: 18.5): ",
+        minimum=-100,
+        maximum=60,
+    )
+    humidity = read_integer(
+        "습도 (1~100%, 예: 55): ",
+        minimum=1,
+        maximum=100,
+    )
     rainfall, _ = read_float("강수량 (mm, 예: 0 또는 1.2): ", minimum=0)
+    dew_point = calculate_dew_point(temperature, humidity)
+    print(f"이슬점은 기온·습도로 계산했습니다: {dew_point:.1f}°C")
 
     weather: dict[str, float | int] = {
         "Temperature(°C)": temperature,
         "Humidity(%)": humidity,
+        "Dew point temperature(°C)": dew_point,
         "Rainfall(mm)": rainfall,
     }
     defaulted_fields: set[str] = set()
@@ -371,14 +391,6 @@ def collect_weather_conditions(
     weather["Visibility (10m)"] = visibility
     if used_default:
         defaulted_fields.add("Visibility (10m)")
-
-    dew_point, used_default = read_float(
-        "이슬점 (°C, 예: 4.9; Enter=학습 중앙값 4.9): ",
-        default=OPTIONAL_WEATHER_DEFAULTS["Dew point temperature(°C)"],
-    )
-    weather["Dew point temperature(°C)"] = dew_point
-    if used_default:
-        defaulted_fields.add("Dew point temperature(°C)")
 
     if include_solar_radiation:
         solar_radiation, used_default = read_float(
@@ -531,11 +543,15 @@ def read_scenario_integer(
 
 def calculate_dew_point(temperature: float, humidity: int) -> float:
     """기온과 상대습도로 이슬점을 계산해 서로 모순되는 입력을 방지합니다."""
+    if not math.isfinite(temperature):
+        raise ValueError("이슬점 계산에는 유한한 기온이 필요합니다.")
     if not 1 <= humidity <= 100:
         raise ValueError("이슬점 계산에는 습도 1~100%가 필요합니다.")
 
     magnus_a = 17.27
     magnus_b = 237.7
+    if temperature <= -magnus_b:
+        raise ValueError("이슬점 계산에 사용할 수 없는 기온입니다.")
     relative_humidity = humidity / 100
     gamma = (
         magnus_a * temperature / (magnus_b + temperature)
@@ -699,7 +715,7 @@ def build_model_input(
         "Seasons": season,
         "Holiday": holiday,
         "month": str(event_date.month),
-        "day_of_week": event_date.strftime("%A"),
+        "day_of_week": ENGLISH_WEEKDAY_NAMES[event_date.weekday()],
     }
 
     expected_columns = metadata["model_input_columns"]
@@ -989,11 +1005,14 @@ def display_weather_scenario_results(
         print(f"\n[{scenario.name}]{baseline_label}")
         for column in WEATHER_FEATURES:
             value = scenario.weather[column]
-            suffix = (
-                " (학습 중앙값 기본값)"
-                if column in scenario.defaulted_fields
-                else ""
-            )
+            if column == "Dew point temperature(°C)":
+                suffix = " (기온·습도에서 계산)"
+            else:
+                suffix = (
+                    " (학습 중앙값 기본값)"
+                    if column in scenario.defaulted_fields
+                    else ""
+                )
             print(
                 f"  {FEATURE_LABELS[column]}: "
                 f"{value:g} {WEATHER_UNITS[column]}{suffix}"
@@ -1113,7 +1132,14 @@ def display_prediction(
             label = FEATURE_LABELS[column]
             unit = WEATHER_UNITS[column]
             value = row[column]
-            suffix = " (학습 중앙값 기본값)" if column in defaulted_fields else ""
+            if column == "Dew point temperature(°C)":
+                suffix = " (기온·습도에서 계산)"
+            else:
+                suffix = (
+                    " (학습 중앙값 기본값)"
+                    if column in defaulted_fields
+                    else ""
+                )
             print(f"{label}: {value} {unit}{suffix}")
         print(f"계절: {SEASON_LABELS_KO[row['Seasons']]}")
         print(f"공휴일 여부: {'공휴일' if row['Holiday'] == 'Holiday' else '공휴일 아님'}")
@@ -1203,7 +1229,14 @@ def run_hourly_analysis_feature(
                 continue
             value = request.weather[column]
             unit = WEATHER_UNITS[column]
-            suffix = " (학습 중앙값 기본값)" if column in request.defaulted_fields else ""
+            if column == "Dew point temperature(°C)":
+                suffix = " (기온·습도에서 계산)"
+            else:
+                suffix = (
+                    " (학습 중앙값 기본값)"
+                    if column in request.defaulted_fields
+                    else ""
+                )
             print(f"{label}: {value} {unit}{suffix}")
         print(
             "기온·습도·강수량 등 입력한 기상 조건은 하루 동안 고정하고, "

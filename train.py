@@ -39,6 +39,15 @@ NUMERIC_FEATURES = [
     "is_weekend",
 ]
 CATEGORICAL_FEATURES = ["Seasons", "Holiday", "month", "day_of_week"]
+ENGLISH_WEEKDAY_NAMES = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
 
 
 def load_and_prepare_data() -> tuple[pd.DataFrame, pd.Series, pd.Series]:
@@ -144,7 +153,9 @@ def load_and_prepare_data() -> tuple[pd.DataFrame, pd.Series, pd.Series]:
     for column in NUMERIC_FEATURES[1:-1]:
         features[column] = pd.to_numeric(features[column], errors="coerce")
     features["month"] = parsed_dates.dt.month.astype(str)
-    features["day_of_week"] = parsed_dates.dt.day_name()
+    features["day_of_week"] = parsed_dates.dt.dayofweek.map(
+        dict(enumerate(ENGLISH_WEEKDAY_NAMES))
+    )
     features["is_weekend"] = (parsed_dates.dt.day_of_week >= 5).astype(int)
     features = features[NUMERIC_FEATURES + CATEGORICAL_FEATURES]
 
@@ -248,7 +259,7 @@ def save_input_metadata(training_features: pd.DataFrame) -> Path:
         "numeric_ranges": numeric_ranges,
         "derived_features": {
             "month": "Date를 %d/%m/%Y 형식으로 파싱한 뒤 월을 문자열로 변환",
-            "day_of_week": "Date에서 영어 요일 이름 추출",
+            "day_of_week": "Date에서 고정된 영어 요일 이름(Monday~Sunday) 추출",
             "is_weekend": "토요일/일요일이면 1, 그 외에는 0",
         },
         "excluded_from_model_input": [

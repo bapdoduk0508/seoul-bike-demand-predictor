@@ -1,0 +1,30 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Personal VS Code files (existing tracked files remain tracked)
+.vscode/
+
+# Temporary and local test files
+*.tmp
+*.temp
+*.log
+test.py
+test_*.py
+*_test.py
+.ipynb_checkpoints/
+
+# Operating-system files
+.DS_Store
+Thumbs.db

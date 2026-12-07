@@ -111,7 +111,7 @@
   },
   "derived_features": {
     "month": "Date를 %d/%m/%Y 형식으로 파싱한 뒤 월을 문자열로 변환",
-    "day_of_week": "Date에서 영어 요일 이름 추출",
+    "day_of_week": "Date에서 고정된 영어 요일 이름(Monday~Sunday) 추출",
     "is_weekend": "토요일/일요일이면 1, 그 외에는 0"
   },
   "excluded_from_model_input": [
