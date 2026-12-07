@@ -1,0 +1,2 @@
+﻿Baseline CV R2 Mean,Baseline CV R2 Std,Tuned CV R2 Mean,Tuned CV R2 Std,CV R2 Improvement,Selected Model,Best Search Parameters,Selected Parameters
+0.9311530650673587,0.005057613128824334,0.9316695051447954,0.004958984901043273,0.0005164400774366751,Tuned RandomForestRegressor,"{""n_estimators"": 200, ""min_samples_split"": 2, ""min_samples_leaf"": 1, ""max_features"": 1.0, ""max_depth"": 20}","{""n_estimators"": 200, ""min_samples_split"": 2, ""min_samples_leaf"": 1, ""max_features"": 1.0, ""max_depth"": 20}"

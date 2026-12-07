@@ -1,0 +1,36 @@
+﻿Feature,Importance
+numeric__Temperature(°C),0.33775597131282203
+numeric__Hour,0.30346648291450173
+numeric__Solar Radiation (MJ/m2),0.09674909566992193
+numeric__Humidity(%),0.0840285299412
+numeric__Rainfall(mm),0.035375191738710426
+numeric__is_weekend,0.03428913049414847
+categorical__Seasons_Autumn,0.024500367571692213
+numeric__Dew point temperature(°C),0.02391045242585731
+numeric__Wind speed (m/s),0.009624831598905656
+numeric__Visibility (10m),0.009011591317829241
+categorical__month_6,0.004782463307832134
+categorical__month_3,0.0045922233771764675
+categorical__Seasons_Winter,0.004083669854804216
+categorical__Seasons_Spring,0.003483778156114062
+categorical__Holiday_No Holiday,0.002955066222856287
+categorical__Holiday_Holiday,0.0028385236806887254
+categorical__day_of_week_Wednesday,0.0019011715055079672
+categorical__day_of_week_Sunday,0.0018773093034184943
+categorical__month_8,0.0016601660000209457
+categorical__day_of_week_Monday,0.0015858689978593622
+categorical__day_of_week_Saturday,0.0014028039464656099
+categorical__month_10,0.0013646237425601708
+categorical__month_4,0.0012564179510214791
+categorical__month_5,0.001236822326953239
+categorical__day_of_week_Thursday,0.0009574796902848895
+categorical__month_9,0.0009005877176917979
+categorical__day_of_week_Friday,0.0008814804894257204
+categorical__Seasons_Summer,0.0008362164442126036
+categorical__day_of_week_Tuesday,0.0007139482714672436
+categorical__month_7,0.0007036396992032486
+numeric__Snowfall (cm),0.0006768941874093859
+categorical__month_11,0.00027826831612740233
+categorical__month_12,0.00020075293501634127
+categorical__month_1,6.765191670851771e-05
+categorical__month_2,5.052697358493045e-05

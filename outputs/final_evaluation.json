@@ -1,0 +1,42 @@
+{
+  "selected_model": "Tuned RandomForestRegressor",
+  "selected_parameters": {
+    "n_estimators": 200,
+    "min_samples_split": 2,
+    "min_samples_leaf": 1,
+    "max_features": 1.0,
+    "max_depth": 20
+  },
+  "baseline_cv_r2_mean": 0.9311530650673587,
+  "tuned_cv_r2_mean": 0.9316695051447954,
+  "time_order_validation": {
+    "split": "earliest 80% train, latest 20% validate within random training set",
+    "baseline": {
+      "R2": 0.6562369753739121,
+      "MAE": 246.9593062730627,
+      "RMSE": 350.3391756051413
+    },
+    "tuned": {
+      "R2": 0.6581672920542515,
+      "MAE": 244.96939049279678,
+      "RMSE": 349.3541691741803
+    }
+  },
+  "train": {
+    "R2": 0.9912270058480414,
+    "MAE": 36.36426326788188,
+    "RMSE": 60.5230835732699
+  },
+  "final_test": {
+    "R2": 0.9234582329080873,
+    "MAE": 94.21288941936133,
+    "RMSE": 173.34720625665963
+  },
+  "train_test_gap": {
+    "r2_train_minus_test": 0.06776877293995409,
+    "mae_test_minus_train": 57.84862615147945,
+    "rmse_test_minus_train": 112.82412268338973
+  },
+  "final_test_rows": 1693,
+  "final_test_used_for_selection_or_tuning": false
+}

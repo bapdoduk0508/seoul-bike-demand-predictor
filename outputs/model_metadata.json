@@ -1,0 +1,123 @@
+{
+  "target": "Rented Bike Count",
+  "model_input_columns": [
+    "Hour",
+    "Temperature(°C)",
+    "Humidity(%)",
+    "Wind speed (m/s)",
+    "Visibility (10m)",
+    "Dew point temperature(°C)",
+    "Solar Radiation (MJ/m2)",
+    "Rainfall(mm)",
+    "Snowfall (cm)",
+    "is_weekend",
+    "Seasons",
+    "Holiday",
+    "month",
+    "day_of_week"
+  ],
+  "feature_types": {
+    "Hour": "integer",
+    "Temperature(°C)": "number",
+    "Humidity(%)": "integer",
+    "Wind speed (m/s)": "number",
+    "Visibility (10m)": "integer",
+    "Dew point temperature(°C)": "number",
+    "Solar Radiation (MJ/m2)": "number",
+    "Rainfall(mm)": "number",
+    "Snowfall (cm)": "number",
+    "is_weekend": "integer",
+    "Seasons": "string",
+    "Holiday": "string",
+    "month": "string",
+    "day_of_week": "string"
+  },
+  "categorical_choices": {
+    "Seasons": [
+      "Autumn",
+      "Spring",
+      "Summer",
+      "Winter"
+    ],
+    "Holiday": [
+      "Holiday",
+      "No Holiday"
+    ],
+    "month": [
+      "1",
+      "10",
+      "11",
+      "12",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9"
+    ],
+    "day_of_week": [
+      "Friday",
+      "Monday",
+      "Saturday",
+      "Sunday",
+      "Thursday",
+      "Tuesday",
+      "Wednesday"
+    ]
+  },
+  "numeric_ranges": {
+    "Hour": {
+      "min": 0.0,
+      "max": 23.0
+    },
+    "Temperature(°C)": {
+      "min": -17.8,
+      "max": 39.3
+    },
+    "Humidity(%)": {
+      "min": 0.0,
+      "max": 98.0
+    },
+    "Wind speed (m/s)": {
+      "min": 0.0,
+      "max": 7.4
+    },
+    "Visibility (10m)": {
+      "min": 27.0,
+      "max": 2000.0
+    },
+    "Dew point temperature(°C)": {
+      "min": -30.6,
+      "max": 27.2
+    },
+    "Solar Radiation (MJ/m2)": {
+      "min": 0.0,
+      "max": 3.52
+    },
+    "Rainfall(mm)": {
+      "min": 0.0,
+      "max": 35.0
+    },
+    "Snowfall (cm)": {
+      "min": 0.0,
+      "max": 8.8
+    },
+    "is_weekend": {
+      "min": 0.0,
+      "max": 1.0
+    }
+  },
+  "derived_features": {
+    "month": "Date를 %d/%m/%Y 형식으로 파싱한 뒤 월을 문자열로 변환",
+    "day_of_week": "Date에서 영어 요일 이름 추출",
+    "is_weekend": "토요일/일요일이면 1, 그 외에는 0"
+  },
+  "excluded_from_model_input": [
+    "Date",
+    "Functioning Day",
+    "Rented Bike Count"
+  ],
+  "numeric_ranges_source": "Functioning Day=Yes 데이터 중 무작위 분할의 학습 데이터"
+}
